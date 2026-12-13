@@ -15,6 +15,7 @@
   <link href="https://fonts.cdnfonts.com/css/digital-7-mono" rel="stylesheet" />
   <link href="https://fonts.cdnfonts.com/css/alarm-clock" rel="stylesheet" />
   <link href="https://fonts.cdnfonts.com/css/digit" rel="stylesheet">
+
   <style>
     :root {
       --active-color: #00E5FF;
@@ -41,7 +42,7 @@
     /* ฟอนต์ตัวเลขดิจิทัล 8 สไตล์ที่เลือกได้ */
     .font-digital-display {
       font-family: var(--digit-font);
-      font-weight: 400;
+      font-weight: 700;
       letter-spacing: 0.04em;
     }
 
@@ -189,13 +190,13 @@
         </div>
       </div>
 
-      <!-- ส่วนแสดงตัวเลขดิจิทัลทศนิยม 2 ตำแหน่ง (ไม่มีตัวเลขเงา 888.88 ด้านหลัง) -->
+      <!-- ส่วนแสดงตัวเลขดิจิทัลทศนิยม 1 ตำแหน่ง (ไม่มีตัวเลขเงา 888.8 ด้านหลัง) -->
       <div class="w-full flex items-center justify-center my-3 sm:my-6 py-2 min-h-[5.5rem] sm:min-h-[8.5rem] md:min-h-[10rem]">
         <div
           id="pmValueDisplay"
-          class="font-digital-display led-active text-center text-[5.2rem] xs:text-[5.5rem] sm:text-[9.5rem] md:text-[10rem] leading-none tracking-wider"
+          class="font-digital-display led-active text-center text-[5.3rem] xs:text-[5.5rem] sm:text-[7.5rem] md:text-[10rem] leading-none tracking-wider"
         >
-          ---.--
+          ---.-
         </div>
       </div>
 
@@ -256,12 +257,39 @@
           <div id="countdownText" class="font-mono-tech text-sm sm:text-base text-zinc-200 font-semibold">
             พร้อมดึงข้อมูล
           </div>
+          <div id="nextAutoScheduleText" class="text-[10px] font-mono-tech text-zinc-500 mt-0.5">
+            รอบถัดไป: --:--:--
+          </div>
         </div>
       </div>
     </section>
 
+    <!-- แถบควบคุมโหมดดึงข้อมูลอัตโนมัติเมื่อครบ 2 ชั่วโมง -->
+    <div class="w-full mt-4 px-4 py-3 rounded-2xl bg-zinc-950/90 border border-zinc-900 flex items-center justify-between gap-3">
+      <div class="flex items-center gap-2.5">
+        <span id="autoPulseDot" class="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse shrink-0" style="box-shadow: 0 0 8px rgba(52, 211, 153, 0.7);"></span>
+        <div>
+          <div class="flex items-center gap-2">
+            <span class="text-xs sm:text-sm font-medium text-zinc-200">ดึงค่าอัตโนมัติเมื่อครบ 2 ชม.</span>
+            <span id="autoFetchStatusBadge" class="px-2 py-0.5 rounded-md text-[10px] font-mono-tech font-semibold bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">
+              AUTO-FETCH: ON
+            </span>
+          </div>
+          <p id="autoFetchSubtext" class="text-[11px] text-zinc-500">
+            เมื่อเวลานับถอยหลังถึง 00:00:00 ระบบจะค้นหา GPS และอัปเดตค่าฝุ่นให้อัตโนมัติ
+          </p>
+        </div>
+      </div>
+
+      <!-- Toggle Switch -->
+      <label class="relative inline-flex items-center cursor-pointer shrink-0" title="เปิด/ปิด การดึงข้อมูลอัตโนมัติเมื่อครบ 2 ชั่วโมง">
+        <input type="checkbox" id="autoFetchToggle" class="sr-only peer" checked />
+        <div class="w-11 h-6 bg-zinc-800 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-zinc-300 after:border-zinc-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-emerald-500 peer-checked:after:bg-black"></div>
+      </label>
+    </div>
+
     <!-- ส่วนควบคุมการดึงข้อมูลและข้อความแจ้งสถานะ -->
-    <div class="w-full mt-5 flex flex-col items-center gap-3">
+    <div class="w-full mt-4 flex flex-col items-center gap-3">
       <button
         id="fetchBtn"
         type="button"
@@ -406,12 +434,15 @@
     /**
      * ค่าคงที่สำหรับการทำงานของระบบ
      * TWO_HOURS_MS = 2 ชั่วโมง (7,200,000 มิลลิวินาที)
+     * AUTO_RETRY_BACKOFF_MS = หน่วงเวลา 30 วินาทีหาก Auto-Fetch ล้มเหลว เพื่อไม่ให้ยิง API รัวเกินไป
      */
     const TWO_HOURS_MS = 2 * 60 * 60 * 1000;
+    const AUTO_RETRY_BACKOFF_MS = 30 * 1000;
     const STORAGE_KEYS = {
       API_KEY: 'owm_pm25_api_key',
       LAST_DATA: 'owm_pm25_last_record',
-      DIGIT_FONT: 'owm_pm25_digit_font_id'
+      DIGIT_FONT: 'owm_pm25_digit_font_id',
+      AUTO_FETCH: 'owm_pm25_auto_fetch_enabled'
     };
 
     /**
@@ -514,7 +545,8 @@
     let isFetching = false;
     let isPreviewMode = false;
     let countdownInterval = null;
-    let autoTriggeredForCycle = false;
+    let autoFetchEnabled = true;
+    let nextAutoRetryAt = 0;
     let currentFontIndex = 0;
 
     // อ้างอิง DOM Elements
@@ -525,6 +557,11 @@
       gpsCoordsText: document.getElementById('gpsCoordsText'),
       lastUpdatedText: document.getElementById('lastUpdatedText'),
       countdownText: document.getElementById('countdownText'),
+      nextAutoScheduleText: document.getElementById('nextAutoScheduleText'),
+      autoFetchToggle: document.getElementById('autoFetchToggle'),
+      autoFetchStatusBadge: document.getElementById('autoFetchStatusBadge'),
+      autoPulseDot: document.getElementById('autoPulseDot'),
+      autoFetchSubtext: document.getElementById('autoFetchSubtext'),
       fetchBtn: document.getElementById('fetchBtn'),
       fetchBtnLabel: document.getElementById('fetchBtnLabel'),
       fetchBtnIcon: document.getElementById('fetchBtnIcon'),
@@ -544,6 +581,52 @@
       fontGridContainer: document.getElementById('fontGridContainer'),
       modalFontActiveName: document.getElementById('modalFontActiveName')
     };
+
+    /**
+     * เริ่มต้นสถานะและปุ่มสลับโหมดดึงข้อมูลอัตโนมัติ (Auto-Fetch)
+     */
+    function initAutoFetchControl() {
+      const savedPref = localStorage.getItem(STORAGE_KEYS.AUTO_FETCH);
+      // ค่าเริ่มต้นคือเปิดใช้งาน (true)
+      autoFetchEnabled = savedPref === null ? true : savedPref === 'true';
+      el.autoFetchToggle.checked = autoFetchEnabled;
+      updateAutoFetchBadgeUI();
+
+      el.autoFetchToggle.addEventListener('change', (e) => {
+        autoFetchEnabled = e.target.checked;
+        nextAutoRetryAt = 0;
+        try {
+          localStorage.setItem(STORAGE_KEYS.AUTO_FETCH, String(autoFetchEnabled));
+        } catch (err) {
+          console.error('บันทึกการตั้งค่า Auto-Fetch ไม่สำเร็จ:', err);
+        }
+        updateAutoFetchBadgeUI();
+        updateLockState();
+
+        if (autoFetchEnabled) {
+          setStatusMessage('เปิดโหมดดึงค่าอัตโนมัติแล้ว ระบบจะอัปเดตทันทีเมื่อครบกำหนด 2 ชั่วโมง', 'text-emerald-400');
+        } else {
+          setStatusMessage('ปิดโหมดดึงค่าอัตโนมัติแล้ว (ต้องกดปุ่มดึงข้อมูลด้วยตนเองเมื่อครบ 2 ชม.)', 'text-zinc-400');
+        }
+      });
+    }
+
+    /**
+     * อัปเดตการแสดงผลป้ายสถานะ AUTO-FETCH: ON/OFF
+     */
+    function updateAutoFetchBadgeUI() {
+      if (autoFetchEnabled) {
+        el.autoFetchStatusBadge.textContent = 'AUTO-FETCH: ON';
+        el.autoFetchStatusBadge.className = 'px-2 py-0.5 rounded-md text-[10px] font-mono-tech font-semibold bg-emerald-500/15 text-emerald-400 border border-emerald-500/30';
+        el.autoPulseDot.className = 'w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse shrink-0';
+        el.autoPulseDot.style.boxShadow = '0 0 8px rgba(52, 211, 153, 0.7)';
+      } else {
+        el.autoFetchStatusBadge.textContent = 'AUTO-FETCH: OFF';
+        el.autoFetchStatusBadge.className = 'px-2 py-0.5 rounded-md text-[10px] font-mono-tech font-semibold bg-zinc-900 text-zinc-500 border border-zinc-800';
+        el.autoPulseDot.className = 'w-2.5 h-2.5 rounded-full bg-zinc-600 shrink-0';
+        el.autoPulseDot.style.boxShadow = 'none';
+      }
+    }
 
     /**
      * สร้างตัวเลือกฟอนต์ทั้งใน Dropdown บนหน้าปัด และในหน้าต่างตั้งค่า
@@ -596,151 +679,140 @@
     }
 
     /**
-     * เปลี่ยนฟอนต์ตัวเลขดิจิทัลและอัปเดตสถานะ UI ทั้งหมด
+     * เปลี่ยนฟอนต์ตัวเลขดิจิทัลตาม ID ที่เลือก และอัปเดต UI ที่เกี่ยวข้อง
      */
-    function applyDigitalFontById(fontId, persist = true) {
-      const foundIndex = DIGITAL_FONTS.findIndex((f) => f.id === fontId);
-      currentFontIndex = foundIndex >= 0 ? foundIndex : 0;
-      const selectedFont = DIGITAL_FONTS[currentFontIndex];
+    function applyDigitalFontById(fontId, savePref = true) {
+      const idx = DIGITAL_FONTS.findIndex((f) => f.id === fontId);
+      currentFontIndex = idx >= 0 ? idx : 0;
+      const fontObj = DIGITAL_FONTS[currentFontIndex];
 
-      // อัปเดต CSS Variable และสไตล์การแสดงผลบนตัวเลขหลัก
-      document.documentElement.style.setProperty('--digit-font', selectedFont.family);
-      el.pmValueDisplay.style.letterSpacing = selectedFont.letterSpacing;
-      el.pmValueDisplay.style.transform = `scale(${selectedFont.scale})`;
+      // อัปเดต CSS Variable และปรับสเกลขนาดตัวเลขให้สมดุลในแต่ละฟอนต์
+      document.documentElement.style.setProperty('--digit-font', fontObj.family);
+      el.pmValueDisplay.style.letterSpacing = fontObj.letterSpacing;
+      el.pmValueDisplay.style.transform = `scale(${fontObj.scale})`;
 
-      // อัปเดตชื่อฟอนต์บน Header, Dropdown และ Modal
-      el.currentFontBadge.textContent = `${currentFontIndex + 1}. ${selectedFont.name}`;
-      el.fontSelector.value = selectedFont.id;
+      // อัปเดตชื่อฟอนต์บนปุ่ม Header, Dropdown และหน้าต่างตั้งค่า
+      el.currentFontBadge.textContent = `${currentFontIndex + 1}. ${fontObj.name}`;
+      el.fontSelector.value = fontObj.id;
       if (el.modalFontActiveName) {
-        el.modalFontActiveName.textContent = selectedFont.name;
+        el.modalFontActiveName.textContent = fontObj.name;
       }
 
-      // ไฮไลต์การ์ดฟอนต์ที่กำลังใช้งานใน Modal
+      // ไฮไลต์การ์ดฟอนต์ที่เลือกอยู่ใน Modal ตั้งค่า
       document.querySelectorAll('.font-option-card').forEach((card) => {
-        const isSelected = card.getAttribute('data-font-id') === selectedFont.id;
-        if (isSelected) {
-          card.classList.remove('border-zinc-800', 'bg-black');
-          card.classList.add('border-cyan-500', 'bg-cyan-950/20');
-        } else {
-          card.classList.remove('border-cyan-500', 'bg-cyan-950/20');
-          card.classList.add('border-zinc-800', 'bg-black');
-        }
+        const isSelected = card.getAttribute('data-font-id') === fontObj.id;
+        card.classList.toggle('border-cyan-500', isSelected);
+        card.classList.toggle('bg-cyan-950/20', isSelected);
+        card.classList.toggle('border-zinc-800', !isSelected);
       });
 
-      if (persist) {
+      if (savePref) {
         try {
-          localStorage.setItem(STORAGE_KEYS.DIGIT_FONT, selectedFont.id);
-        } catch (e) {
-          console.error('ไม่สามารถบันทึกค่าฟอนต์ได้:', e);
+          localStorage.setItem(STORAGE_KEYS.DIGIT_FONT, fontObj.id);
+        } catch (err) {
+          console.error('บันทึกฟอนต์ไม่สำเร็จ:', err);
         }
       }
     }
 
     /**
-     * กำหนดสีและคำอธิบายตามระดับความอันตรายของค่า PM2.5 (µg/m³)
+     * แสดงผลค่า PM2.5 ทศนิยม 1 ตำแหน่ง พร้อมเปลี่ยนสีหน้าปัดตามระดับความอันตราย
      */
-    function getDangerLevel(pm25) {
-      if (pm25 <= 15.0) {
-        return {
-          label: 'คุณภาพอากาศดีมาก',
-          advice: 'อากาศบริสุทธิ์ เหมาะสำหรับกิจกรรมกลางแจ้งและการออกกำลังกายทุกประเภท',
-          color: '#00E5FF',
-          glow: 'rgba(0, 229, 255, 0.5)',
-          glowSoft: 'rgba(0, 229, 255, 0.14)'
-        };
-      } else if (pm25 <= 25.0) {
-        return {
-          label: 'คุณภาพอากาศดี',
-          advice: 'คุณภาพอากาศอยู่ในเกณฑ์ดี สามารถทำกิจกรรมกลางแจ้งได้ตามปกติ',
-          color: '#00E676',
-          glow: 'rgba(0, 230, 118, 0.5)',
-          glowSoft: 'rgba(0, 230, 118, 0.14)'
-        };
-      } else if (pm25 <= 37.5) {
-        return {
-          label: 'คุณภาพอากาศปานกลาง',
-          advice: 'ประชาชนทั่วไปทำกิจกรรมได้ปกติ กลุ่มเสี่ยงควรสังเกตอาการผิดปกติ',
-          color: '#FFEA00',
-          glow: 'rgba(255, 234, 0, 0.5)',
-          glowSoft: 'rgba(255, 234, 0, 0.14)'
-        };
-      } else if (pm25 <= 75.0) {
-        return {
-          label: 'เริ่มมีผลกระทบต่อสุขภาพ',
-          advice: 'ควรลดระยะเวลาทำกิจกรรมกลางแจ้ง และสวมหน้ากากป้องกันฝุ่น PM2.5',
-          color: '#FF9100',
-          glow: 'rgba(255, 145, 0, 0.52)',
-          glowSoft: 'rgba(255, 145, 0, 0.15)'
-        };
+    function renderPM25Value(pmValue, record = null) {
+      let theme = {
+        color: '#00E5FF',
+        glow: 'rgba(0, 229, 255, 0.45)',
+        glowSoft: 'rgba(0, 229, 255, 0.14)',
+        label: 'รอการดึงข้อมูลครั้งแรก',
+        advice: 'กรุณากดปุ่ม "ดึงค่า PM2.5" ด้านล่างเพื่ออ่านค่าฝุ่นจากตำแหน่ง GPS ปัจจุบันของคุณ'
+      };
+
+      if (pmValue === null || pmValue === undefined || isNaN(pmValue)) {
+        el.pmValueDisplay.textContent = '---.-';
       } else {
-        return {
-          label: 'มีผลกระทบต่อสุขภาพ (อันตราย)',
-          advice: 'หลีกเลี่ยงกิจกรรมกลางแจ้งทุกชนิด ปิดประตูหน้าต่างให้มิดชิด และสวมหน้ากาก N95',
-          color: '#FF1744',
-          glow: 'rgba(255, 23, 68, 0.55)',
-          glowSoft: 'rgba(255, 23, 68, 0.16)'
-        };
-      }
-    }
+        const val = Math.max(0, Number(pmValue));
+        el.pmValueDisplay.textContent = val.toFixed(1);
 
-    /**
-     * อัปเดตธีมสีของหน้าปัด 7-Segment
-     */
-    function applyThemeColor(color, glow, glowSoft) {
-      document.documentElement.style.setProperty('--active-color', color);
-      document.documentElement.style.setProperty('--active-glow', glow);
-      document.documentElement.style.setProperty('--active-glow-soft', glowSoft);
-    }
-
-    /**
-     * แสดงผลค่า PM2.5 บนจอ 7-Segment (ทศนิยม 2 ตำแหน่งเสมอ)
-     */
-    function renderPM25Value(pm25Value, meta = null) {
-      if (pm25Value === null || pm25Value === undefined || isNaN(pm25Value)) {
-        el.pmValueDisplay.textContent = '---.--';
-        applyThemeColor('#00E5FF', 'rgba(0, 229, 255, 0.45)', 'rgba(0, 229, 255, 0.12)');
-        el.dangerBadge.textContent = 'รอการดึงข้อมูลครั้งแรก';
-        el.dangerAdvice.textContent = 'กรุณากดปุ่ม "ดึงค่า PM2.5" ด้านล่างเพื่ออ่านค่าฝุ่นจากตำแหน่ง GPS ปัจจุบันของคุณ';
-        el.gpsCoordsText.textContent = 'ยังไม่มีข้อมูลพิกัด';
-        el.lastUpdatedText.textContent = '-';
-        return;
-      }
-
-      const numericVal = Math.max(0, Number(pm25Value));
-      // บังคับทศนิยม 2 ตำแหน่ง
-      el.pmValueDisplay.textContent = numericVal.toFixed(2);
-
-      const level = getDangerLevel(numericVal);
-      applyThemeColor(level.color, level.glow, level.glowSoft);
-      el.dangerBadge.textContent = level.label;
-      el.dangerAdvice.textContent = level.advice;
-
-      if (meta) {
-        if (typeof meta.lat === 'number' && typeof meta.lon === 'number') {
-          el.gpsCoordsText.textContent = `${meta.lat.toFixed(4)}, ${meta.lon.toFixed(4)}`;
-        }
-        if (meta.timestamp) {
-          el.lastUpdatedText.textContent = formatThaiDateTime(meta.timestamp);
+        if (val <= 15.0) {
+          theme = {
+            color: '#00E5FF',
+            glow: 'rgba(0, 229, 255, 0.45)',
+            glowSoft: 'rgba(0, 229, 255, 0.14)',
+            label: 'คุณภาพอากาศดีมาก',
+            advice: 'สภาพอากาศบริสุทธิ์ เหมาะสำหรับกิจกรรมกลางแจ้งและการท่องเที่ยว'
+          };
+        } else if (val <= 25.0) {
+          theme = {
+            color: '#00E676',
+            glow: 'rgba(0, 230, 118, 0.45)',
+            glowSoft: 'rgba(0, 230, 118, 0.14)',
+            label: 'คุณภาพอากาศดี',
+            advice: 'สามารถทำกิจกรรมกลางแจ้งและใช้ชีวิตประจำวันได้ตามปกติ'
+          };
+        } else if (val <= 37.5) {
+          theme = {
+            color: '#FFEA00',
+            glow: 'rgba(255, 234, 0, 0.45)',
+            glowSoft: 'rgba(255, 234, 0, 0.14)',
+            label: 'ปานกลาง',
+            advice: 'ผู้ที่ไวต่อมลพิษควรลดระยะเวลาการทำกิจกรรมกลางแจ้งที่ใช้แรงมาก'
+          };
+        } else if (val <= 75.0) {
+          theme = {
+            color: '#FF9100',
+            glow: 'rgba(255, 145, 0, 0.48)',
+            glowSoft: 'rgba(255, 145, 0, 0.15)',
+            label: 'เริ่มมีผลกระทบต่อสุขภาพ',
+            advice: 'ควรหลีกเลี่ยงกิจกรรมกลางแจ้ง และสวมหน้ากากป้องกันฝุ่น PM2.5'
+          };
+        } else {
+          theme = {
+            color: '#FF1744',
+            glow: 'rgba(255, 23, 68, 0.55)',
+            glowSoft: 'rgba(255, 23, 68, 0.18)',
+            label: 'มีผลกระทบต่อสุขภาพ',
+            advice: 'งดกิจกรรมกลางแจ้งทุกชนิด อยู่ในอาคารปิดมิดชิดและสวมหน้ากาก N95'
+          };
         }
       }
+
+      document.documentElement.style.setProperty('--active-color', theme.color);
+      document.documentElement.style.setProperty('--active-glow', theme.glow);
+      document.documentElement.style.setProperty('--active-glow-soft', theme.glowSoft);
+
+      el.dangerBadge.textContent = theme.label;
+      el.dangerAdvice.textContent = theme.advice;
+
+      if (record && typeof record.lat === 'number' && typeof record.lon === 'number') {
+        el.gpsCoordsText.textContent = `${record.lat.toFixed(4)}, ${record.lon.toFixed(4)}`;
+      }
+      if (record && record.timestamp) {
+        try {
+          el.lastUpdatedText.textContent = new Date(record.timestamp).toLocaleString('th-TH', {
+            day: '2-digit',
+            month: 'short',
+            hour: '2-digit',
+            minute: '2-digit',
+            second: '2-digit'
+          }) + ' น.';
+        } catch (e) {
+          el.lastUpdatedText.textContent = formatClockTime(record.timestamp);
+        }
+      }
     }
 
     /**
-     * จัดรูปแบบวันเวลาเป็นภาษาไทย
+     * จัดรูปแบบเวลาเป้าหมาย (HH:MM:SS)
      */
-    function formatThaiDateTime(timestamp) {
+    function formatClockTime(timestamp) {
       try {
-        const date = new Date(timestamp);
-        return date.toLocaleString('th-TH', {
-          day: '2-digit',
-          month: 'short',
-          year: '2-digit',
+        return new Date(timestamp).toLocaleTimeString('th-TH', {
           hour: '2-digit',
           minute: '2-digit',
           second: '2-digit'
-        }) + ' น.';
+        });
       } catch (e) {
-        return '-';
+        return '--:--:--';
       }
     }
 
@@ -784,11 +856,12 @@
     }
 
     /**
-     * ตรวจสอบสถานะการล็อก 2 ชั่วโมง และอัปเดต UI ปุ่ม + นาฬิกานับถอยหลัง
+     * ตรวจสอบสถานะการล็อก 2 ชั่วโมง และอัปเดต UI ปุ่ม + นาฬิกานับถอยหลัง + สั่งดึงอัตโนมัติเมื่อครบเวลา
      */
     function updateLockState() {
       const record = getSavedRecord();
       const now = Date.now();
+      const apiKey = (localStorage.getItem(STORAGE_KEYS.API_KEY) || '').trim();
 
       if (!record || !record.timestamp) {
         // ยังไม่เคยดึงข้อมูลมาก่อน -> ปลดล็อกให้ดึงได้ 1 ครั้ง
@@ -797,6 +870,7 @@
         el.countdownText.textContent = 'พร้อมดึงข้อมูล';
         el.countdownText.classList.remove('text-amber-400');
         el.countdownText.classList.add('text-emerald-400');
+        el.nextAutoScheduleText.textContent = 'รอดึงข้อมูลครั้งแรก';
         return false;
       }
 
@@ -810,21 +884,34 @@
         el.countdownText.textContent = formatCountdown(remainingMs);
         el.countdownText.classList.remove('text-emerald-400');
         el.countdownText.classList.add('text-amber-400');
-        autoTriggeredForCycle = false;
+
+        const targetClock = formatClockTime(nextAllowedTime);
+        el.nextAutoScheduleText.textContent = autoFetchEnabled
+          ? `ดึงอัตโนมัติเวลา: ${targetClock} น.`
+          : `ปลดล็อกเวลา: ${targetClock} น.`;
         return true; // กำลังล็อกอยู่
       } else {
-        // ครบ 2 ชั่วโมงแล้ว -> ปลดล็อก
+        // ครบ 2 ชั่วโมงแล้ว (00:00:00) -> ปลดล็อก
         el.fetchBtn.disabled = isFetching;
         el.fetchBtnLabel.textContent = isFetching ? 'กำลังดึงข้อมูล...' : 'ดึงค่า PM2.5 รอบใหม่ (ปลดล็อกแล้ว)';
-        el.countdownText.textContent = 'ครบ 2 ชม. แล้ว (พร้อมดึงค่า)';
+        el.countdownText.textContent = '00:00:00';
         el.countdownText.classList.remove('text-amber-400');
         el.countdownText.classList.add('text-emerald-400');
 
-        // หากเปิดหน้าจอค้างไว้จนครบ 2 ชั่วโมง ให้ดึงอัตโนมัติ 1 ครั้งสำหรับรอบใหม่ (ถ้ามี API Key)
-        const apiKey = localStorage.getItem(STORAGE_KEYS.API_KEY);
-        if (apiKey && !isFetching && !autoTriggeredForCycle) {
-          autoTriggeredForCycle = true;
-          fetchPM25FromGPS(true);
+        if (autoFetchEnabled) {
+          if (!apiKey) {
+            el.nextAutoScheduleText.textContent = 'รอตั้งค่า API Key เพื่อดึงอัตโนมัติ';
+          } else if (isFetching) {
+            el.nextAutoScheduleText.textContent = 'กำลังดึงข้อมูลอัตโนมัติ...';
+          } else if (now < nextAutoRetryAt) {
+            const retrySec = Math.ceil((nextAutoRetryAt - now) / 1000);
+            el.nextAutoScheduleText.textContent = `ลองดึงอัตโนมัติอีกครั้งใน ${retrySec} วินาที`;
+          } else {
+            el.nextAutoScheduleText.textContent = 'กำลังเริ่มดึงข้อมูลอัตโนมัติ...';
+            fetchPM25FromGPS(true);
+          }
+        } else {
+          el.nextAutoScheduleText.textContent = 'ครบ 2 ชม. แล้ว (ปิดโหมดอัตโนมัติอยู่)';
         }
         return false;
       }
@@ -905,10 +992,10 @@
       isFetching = true;
       el.fetchBtn.disabled = true;
       el.fetchBtnIcon.classList.add('animate-spin');
-      el.fetchBtnLabel.textContent = 'กำลังค้นหาตำแหน่ง GPS...';
+      el.fetchBtnLabel.textContent = isAutoTrigger ? 'กำลังดึงอัตโนมัติ (GPS)...' : 'กำลังค้นหาตำแหน่ง GPS...';
       setStatusMessage(
         isAutoTrigger
-          ? 'ครบกำหนด 2 ชั่วโมงแล้ว กำลังค้นหาพิกัด GPS เพื่ออัปเดตอัตโนมัติ...'
+          ? 'ครบกำหนด 2 ชั่วโมงแล้ว กำลังค้นหาพิกัด GPS เพื่ออัปเดตค่าฝุ่นอัตโนมัติ...'
           : 'กำลังค้นหาตำแหน่ง GPS ปัจจุบันของคุณ...',
         'text-cyan-400'
       );
@@ -917,7 +1004,7 @@
         // 1. ดึงพิกัด GPS
         const coords = await getCurrentGPSPosition();
 
-        el.fetchBtnLabel.textContent = 'กำลังดึงค่า PM2.5...';
+        el.fetchBtnLabel.textContent = isAutoTrigger ? 'กำลังอัปเดตค่า PM2.5...' : 'กำลังดึงค่า PM2.5...';
         setStatusMessage(`พบพิกัด (${coords.lat.toFixed(4)}, ${coords.lon.toFixed(4)}) กำลังเชื่อมต่อ OpenWeatherMap...`, 'text-cyan-400');
 
         // 2. เรียก OpenWeatherMap Air Pollution API
@@ -942,7 +1029,7 @@
           throw new Error('รูปแบบข้อมูล PM2.5 ไม่ถูกต้อง');
         }
 
-        // 3. บันทึกข้อมูลและเริ่มนับเวลาล็อก 2 ชั่วโมงทันที
+        // 3. บันทึกข้อมูลและเริ่มนับเวลาล็อก 2 ชั่วโมงรอบใหม่ทันที
         const nowTimestamp = Date.now();
         const newRecord = {
           pm25: pm25,
@@ -951,13 +1038,28 @@
           timestamp: nowTimestamp
         };
 
+        nextAutoRetryAt = 0;
         saveRecord(newRecord);
         renderPM25Value(newRecord.pm25, newRecord);
 
-        setStatusMessage('ดึงข้อมูลสำเร็จ! ระบบล็อกการดึงค่าครั้งถัดไปเป็นเวลา 2 ชั่วโมง', 'text-emerald-400');
+        setStatusMessage(
+          isAutoTrigger
+            ? `อัปเดตอัตโนมัติสำเร็จเมื่อ ${formatClockTime(nowTimestamp)} น. — เริ่มนับรอบล็อก 2 ชั่วโมงใหม่แล้ว`
+            : 'ดึงข้อมูลสำเร็จ! ระบบล็อกการดึงค่าครั้งถัดไปเป็นเวลา 2 ชั่วโมง',
+          'text-emerald-400'
+        );
       } catch (error) {
         console.error('Fetch PM2.5 Error:', error);
-        setStatusMessage(error.message || 'ไม่สามารถดึงข้อมูลได้ กรุณาลองใหม่', 'text-rose-400');
+        if (isAutoTrigger) {
+          // หน่วงเวลา 30 วินาทีก่อนลอง Auto-Fetch ใหม่ เพื่อป้องกันการยิง API ถี่เกินไปหากไม่มีเน็ตหรือไม่ได้เปิด GPS
+          nextAutoRetryAt = Date.now() + AUTO_RETRY_BACKOFF_MS;
+          setStatusMessage(
+            `ดึงอัตโนมัติไม่สำเร็จ (${error.message}) — จะลองใหม่ใน 30 วินาที หรือกดปุ่มด้านบนได้ทันที`,
+            'text-rose-400'
+          );
+        } else {
+          setStatusMessage(error.message || 'ไม่สามารถดึงข้อมูลได้ กรุณาลองใหม่', 'text-rose-400');
+        }
       } finally {
         isFetching = false;
         el.fetchBtnIcon.classList.remove('animate-spin');
@@ -1056,8 +1158,9 @@
      * เริ่มต้นการทำงานเมื่อโหลดหน้าเว็บ
      */
     window.addEventListener('DOMContentLoaded', () => {
-      // เริ่มต้นระบบฟอนต์ตัวเลขดิจิทัล 8 สไตล์
+      // เริ่มต้นระบบฟอนต์ตัวเลขดิจิทัล 8 สไตล์ และสวิตช์ Auto-Fetch
       initFontControls();
+      initAutoFetchControl();
 
       const savedRecord = getSavedRecord();
       if (savedRecord) {
@@ -1066,7 +1169,7 @@
         renderPM25Value(null);
       }
 
-      // ตรวจสอบสถานะล็อกทันทีและอัปเดตทุกๆ 1 วินาที
+      // ตรวจสอบสถานะล็อกทันที (หากครบ 2 ชั่วโมงแล้วและเปิด Auto-Fetch อยู่ จะดึงอัตโนมัติทันที)
       updateLockState();
       countdownInterval = setInterval(updateLockState, 1000);
 
