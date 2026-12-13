@@ -1,0 +1,1083 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PM2.5 7-Segment Monitor</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Google Fonts: Prompt และฟอนต์ตัวเลขดิจิทัลหลากหลายสไตล์ -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@700&family=Orbitron:wght@700;800&family=Prompt:wght@300;400;500;600&family=Share+Tech+Mono&family=Silkscreen:wght@700&family=VT323&display=swap" rel="stylesheet" />
+  <!-- DSEG Fonts สำหรับตัวเลข 7-Segment และ 14-Segment -->
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/dseg@0.46.0/css/dseg.css" />
+  <link href="https://fonts.cdnfonts.com/css/digital-7-mono" rel="stylesheet" />
+  <link href="https://fonts.cdnfonts.com/css/alarm-clock" rel="stylesheet" />
+  <link href="https://fonts.cdnfonts.com/css/digit" rel="stylesheet">
+  <style>
+    :root {
+      --active-color: #00E5FF;
+      --active-glow: rgba(0, 229, 255, 0.45);
+      --active-glow-soft: rgba(0, 229, 255, 0.14);
+      --digit-font: 'DSEG7-Classic', monospace;
+    }
+
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      background-color: #000000;
+      color: #ffffff;
+      font-family: 'Prompt', sans-serif;
+      min-height: 100vh;
+      overflow-x: hidden;
+    }
+
+    /* ฟอนต์ตัวเลขดิจิทัล 8 สไตล์ที่เลือกได้ */
+    .font-digital-display {
+      font-family: var(--digit-font);
+      font-weight: 400;
+      letter-spacing: 0.04em;
+    }
+
+    .font-mono-tech {
+      font-family: 'Share Tech Mono', monospace;
+    }
+
+    /* เอฟเฟกต์หลอดไฟ LED ดิจิทัล */
+    .led-active {
+      color: var(--active-color);
+      text-shadow:
+        0 0 10px var(--active-glow),
+        0 0 26px var(--active-glow),
+        0 0 55px var(--active-glow-soft);
+      transition: color 0.45s ease, text-shadow 0.45s ease;
+    }
+
+    /* กรอบหน้าปัดดิจิทัล */
+    .meter-bezel {
+      background: radial-gradient(circle at 50% 35%, #0c0c0e 0%, #030304 75%, #000000 100%);
+      border: 1px solid rgba(255, 255, 255, 0.09);
+      box-shadow:
+        inset 0 0 40px rgba(0, 0, 0, 0.95),
+        0 0 35px var(--active-glow-soft);
+      transition: box-shadow 0.45s ease, border-color 0.45s ease;
+    }
+
+    /* ปุ่มดึงข้อมูล */
+    .btn-fetch {
+      background: linear-gradient(180deg, #16181d 0%, #0b0c0f 100%);
+      border: 1px solid var(--active-color);
+      color: var(--active-color);
+      box-shadow: 0 0 18px var(--active-glow-soft);
+      transition: all 0.25s ease;
+    }
+
+    .btn-fetch:hover:not(:disabled) {
+      background: var(--active-color);
+      color: #000000;
+      box-shadow: 0 0 26px var(--active-glow);
+      transform: translateY(-1px);
+    }
+
+    .btn-fetch:active:not(:disabled) {
+      transform: translateY(0);
+    }
+
+    .btn-fetch:disabled {
+      background: #0a0a0c;
+      border-color: rgba(255, 255, 255, 0.12);
+      color: rgba(255, 255, 255, 0.32);
+      box-shadow: none;
+      cursor: not-allowed;
+    }
+
+    /* Custom scrollbar */
+    ::-webkit-scrollbar {
+      width: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: #000000;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #222226;
+      border-radius: 9999px;
+    }
+  </style>
+</head>
+<body class="bg-black text-white flex flex-col justify-between min-h-screen select-none">
+
+  <!-- แถบด้านบน (Header) -->
+  <header class="w-full max-w-3xl mx-auto px-4 pt-5 pb-2 flex items-center justify-between">
+    <div class="flex items-center gap-2.5">
+      <span id="statusDot" class="w-2.5 h-2.5 rounded-full inline-block transition-all duration-300" style="background-color: var(--active-color); box-shadow: 0 0 10px var(--active-color);"></span>
+      <div>
+        <h1 class="text-sm sm:text-base font-medium tracking-wider text-zinc-200 uppercase">PM2.5 DIGITAL MONITOR</h1>
+        <p class="text-[11px] text-zinc-500">ระบบตรวจวัดฝุ่นละอองขนาดเล็กผ่าน GPS • อัปเดตทุก 2 ชั่วโมง</p>
+      </div>
+    </div>
+
+    <!-- แถบเครื่องมือด้านขวา: ปุ่มสลับฟอนต์ + ปุ่มตั้งค่า API -->
+    <div class="flex items-center gap-2">
+      <!-- ปุ่มสลับฟอนต์ด่วน -->
+      <button
+        id="cycleFontBtn"
+        type="button"
+        class="p-2.5 rounded-xl bg-zinc-950 border border-zinc-800/90 text-zinc-300 hover:text-white hover:border-zinc-600 transition flex items-center gap-1.5 text-xs sm:text-sm"
+        title="คลิกเพื่อเปลี่ยนฟอนต์ตัวเลขดิจิทัล (8 แบบ)"
+      >
+        <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4 text-cyan-400 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M7 21h10M12 3v18M5 7h14" />
+        </svg>
+        <span id="currentFontBadge" class="font-mono-tech text-[11px] sm:text-xs text-zinc-200 max-w-[105px] sm:max-w-[140px] truncate">
+          1. DSEG7 Classic
+        </span>
+      </button>
+
+      <!-- ปุ่มตั้งค่า API Key และเลือกฟอนต์ -->
+      <button
+        id="openSettingsBtn"
+        type="button"
+        class="p-2.5 rounded-xl bg-zinc-950 border border-zinc-800/90 text-zinc-400 hover:text-white hover:border-zinc-600 transition flex items-center gap-2 text-xs sm:text-sm"
+        title="ตั้งค่า OpenWeatherMap API Key และฟอนต์"
+      >
+        <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4 sm:w-5 sm:h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" />
+          <path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
+        </svg>
+        <span class="hidden sm:inline">ตั้งค่า</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- พื้นที่หน้าปัดหลัก (Main Display) -->
+  <main class="flex-1 flex flex-col items-center justify-center w-full max-w-3xl mx-auto px-4 py-4">
+
+    <!-- แถบแจ้งเตือนโหมดทดสอบ (แสดงเฉพาะตอนเปิดโหมด Preview) -->
+    <div id="previewBanner" class="hidden w-full mb-3 px-4 py-2 rounded-xl bg-amber-500/10 border border-amber-500/40 text-amber-300 text-xs flex items-center justify-between gap-2">
+      <span>กำลังแสดงผลใน <strong>โหมดทดสอบสีหน้าปัด (Preview)</strong> — ไม่กระทบเวลาล็อกจริง</span>
+      <button id="exitPreviewBtn" type="button" class="px-2.5 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 text-amber-200 font-medium whitespace-nowrap">
+        กลับสู่ค่าจริง
+      </button>
+    </div>
+
+    <!-- กล่องหน้าปัดดิจิทัล -->
+    <section id="meterContainer" class="meter-bezel w-full rounded-3xl p-6 sm:p-10 flex flex-col items-center justify-center relative overflow-hidden">
+
+      <!-- หัวข้อบนหน้าปัด + ตัวเลือกฟอนต์แบบ Dropdown ขนาดกะทัดรัด -->
+      <div class="w-full flex items-center justify-between gap-2 text-xs sm:text-sm text-zinc-500 mb-4 sm:mb-6">
+        <div class="flex items-center gap-2">
+          <span class="px-2.5 py-0.5 rounded-md bg-zinc-900/90 border border-zinc-800 text-zinc-300 font-medium tracking-wider">PM 2.5</span>
+          <span class="text-zinc-600 hidden sm:inline">CONCENTRATION</span>
+        </div>
+
+        <div class="flex items-center gap-2">
+          <label for="fontSelector" class="sr-only">เลือกฟอนต์ตัวเลขดิจิทัล</label>
+          <select
+            id="fontSelector"
+            aria-label="เลือกฟอนต์ตัวเลขดิจิทัล"
+            class="bg-zinc-950/90 border border-zinc-800 hover:border-zinc-700 text-zinc-300 text-[11px] sm:text-xs rounded-lg px-2 py-1 focus:outline-none focus:border-cyan-500 cursor-pointer"
+          >
+            <!-- ตัวเลือกฟอนต์ทั้ง 8 แบบจะถูกเติมด้วย JavaScript -->
+          </select>
+          <span class="font-mono-tech text-zinc-400 text-xs sm:text-sm">µg/m³</span>
+        </div>
+      </div>
+
+      <!-- ส่วนแสดงตัวเลขดิจิทัลทศนิยม 1 ตำแหน่ง (ไม่มีตัวเลขเงา 888.8 ด้านหลัง) -->
+      <div class="w-full flex items-center justify-center my-3 sm:my-6 py-2 min-h-[5.5rem] sm:min-h-[8.5rem] md:min-h-[10rem]">
+        <div
+          id="pmValueDisplay"
+          class="font-digital-display led-active text-center text-[4.5rem] xs:text-[5.5rem] sm:text-[7.5rem] md:text-[9rem] leading-none tracking-wider"
+        >
+          ---.-
+        </div>
+      </div>
+
+      <!-- ป้ายบอกระดับความอันตราย -->
+      <div class="mt-4 sm:mt-6 flex flex-col items-center text-center">
+        <div
+          id="dangerBadge"
+          class="px-4 py-1.5 rounded-full text-sm sm:text-base font-medium border transition-all duration-300"
+          style="color: var(--active-color); border-color: var(--active-color); background-color: var(--active-glow-soft);"
+        >
+          รอการดึงข้อมูลครั้งแรก
+        </div>
+        <p id="dangerAdvice" class="text-xs sm:text-sm text-zinc-400 mt-2.5 max-w-md">
+          กรุณากดปุ่ม "ดึงค่า PM2.5" ด้านล่างเพื่ออ่านค่าฝุ่นจากตำแหน่ง GPS ปัจจุบันของคุณ
+        </p>
+      </div>
+
+      <!-- เส้นแบ่งข้อมูลด้านล่างหน้าปัด -->
+      <div class="w-full h-px bg-zinc-900 my-6"></div>
+
+      <!-- ข้อมูลพิกัด GPS, เวลาอัปเดต และตัวนับถอยหลัง 2 ชั่วโมง -->
+      <div class="w-full grid grid-cols-1 sm:grid-cols-3 gap-3 text-center sm:text-left">
+        <!-- พิกัด GPS -->
+        <div class="bg-zinc-950/90 border border-zinc-900 rounded-2xl p-3.5">
+          <div class="text-[11px] text-zinc-500 flex items-center justify-center sm:justify-start gap-1.5 mb-1">
+            <svg xmlns="http://www.w3.org/2000/svg" class="w-3.5 h-3.5 text-zinc-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z" />
+              <path stroke-linecap="round" stroke-linejoin="round" d="M15 11a3 3 0 11-6 0 3 3 0 016 0z" />
+            </svg>
+            <span>ตำแหน่ง GPS</span>
+          </div>
+          <div id="gpsCoordsText" class="font-mono-tech text-xs sm:text-sm text-zinc-300">
+            ยังไม่มีข้อมูลพิกัด
+          </div>
+        </div>
+
+        <!-- เวลาที่อัปเดตล่าสุด -->
+        <div class="bg-zinc-950/90 border border-zinc-900 rounded-2xl p-3.5">
+          <div class="text-[11px] text-zinc-500 flex items-center justify-center sm:justify-start gap-1.5 mb-1">
+            <svg xmlns="http://www.w3.org/2000/svg" class="w-3.5 h-3.5 text-zinc-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
+            </svg>
+            <span>อัปเดตล่าสุด</span>
+          </div>
+          <div id="lastUpdatedText" class="text-xs sm:text-sm text-zinc-300">
+            -
+          </div>
+        </div>
+
+        <!-- สถานะล็อก 2 ชั่วโมง / นับถอยหลัง -->
+        <div class="bg-zinc-950/90 border border-zinc-900 rounded-2xl p-3.5">
+          <div class="text-[11px] text-zinc-500 flex items-center justify-center sm:justify-start gap-1.5 mb-1">
+            <svg id="lockIcon" xmlns="http://www.w3.org/2000/svg" class="w-3.5 h-3.5 text-zinc-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" />
+            </svg>
+            <span>ดึงข้อมูลได้อีกครั้งใน</span>
+          </div>
+          <div id="countdownText" class="font-mono-tech text-sm sm:text-base text-zinc-200 font-semibold">
+            พร้อมดึงข้อมูล
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ส่วนควบคุมการดึงข้อมูลและข้อความแจ้งสถานะ -->
+    <div class="w-full mt-5 flex flex-col items-center gap-3">
+      <button
+        id="fetchBtn"
+        type="button"
+        class="btn-fetch w-full sm:w-auto min-w-[260px] px-7 py-3.5 rounded-2xl font-medium text-sm sm:text-base flex items-center justify-center gap-2.5"
+      >
+        <svg id="fetchBtnIcon" xmlns="http://www.w3.org/2000/svg" class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+        </svg>
+        <span id="fetchBtnLabel">ดึงค่า PM2.5 จาก GPS ปัจจุบัน</span>
+      </button>
+
+      <!-- ข้อความแสดงสถานะการทำงาน / Error -->
+      <div id="statusMessage" class="text-xs sm:text-sm text-zinc-400 text-center min-h-[20px] px-2">
+        ระบบอนุญาตให้ดึงค่าได้ 1 ครั้ง ทุกๆ 2 ชั่วโมง
+      </div>
+    </div>
+
+    <!-- แถบคำอธิบายเกณฑ์สีระดับความอันตรายของ PM2.5 -->
+    <section class="w-full mt-6 pt-4 border-t border-zinc-900/90">
+      <div class="text-[11px] text-zinc-500 text-center mb-2.5">เกณฑ์สีแสดงระดับความอันตรายของค่า PM2.5 (µg/m³)</div>
+      <div class="grid grid-cols-2 sm:grid-cols-5 gap-2 text-[11px]">
+        <div class="flex items-center gap-2 bg-zinc-950 border border-zinc-900 rounded-xl px-2.5 py-2">
+          <span class="w-2.5 h-2.5 rounded-full shrink-0" style="background:#00E5FF; box-shadow:0 0 8px #00E5FF;"></span>
+          <div class="leading-tight">
+            <div class="text-zinc-200 font-medium">0.0 – 15.0</div>
+            <div class="text-zinc-500">ดีมาก</div>
+          </div>
+        </div>
+        <div class="flex items-center gap-2 bg-zinc-950 border border-zinc-900 rounded-xl px-2.5 py-2">
+          <span class="w-2.5 h-2.5 rounded-full shrink-0" style="background:#00E676; box-shadow:0 0 8px #00E676;"></span>
+          <div class="leading-tight">
+            <div class="text-zinc-200 font-medium">15.1 – 25.0</div>
+            <div class="text-zinc-500">คุณภาพดี</div>
+          </div>
+        </div>
+        <div class="flex items-center gap-2 bg-zinc-950 border border-zinc-900 rounded-xl px-2.5 py-2">
+          <span class="w-2.5 h-2.5 rounded-full shrink-0" style="background:#FFEA00; box-shadow:0 0 8px #FFEA00;"></span>
+          <div class="leading-tight">
+            <div class="text-zinc-200 font-medium">25.1 – 37.5</div>
+            <div class="text-zinc-500">ปานกลาง</div>
+          </div>
+        </div>
+        <div class="flex items-center gap-2 bg-zinc-950 border border-zinc-900 rounded-xl px-2.5 py-2">
+          <span class="w-2.5 h-2.5 rounded-full shrink-0" style="background:#FF9100; box-shadow:0 0 8px #FF9100;"></span>
+          <div class="leading-tight">
+            <div class="text-zinc-200 font-medium">37.6 – 75.0</div>
+            <div class="text-zinc-500">เริ่มมีผลกระทบ</div>
+          </div>
+        </div>
+        <div class="col-span-2 sm:col-span-1 flex items-center gap-2 bg-zinc-950 border border-zinc-900 rounded-xl px-2.5 py-2">
+          <span class="w-2.5 h-2.5 rounded-full shrink-0" style="background:#FF1744; box-shadow:0 0 8px #FF1744;"></span>
+          <div class="leading-tight">
+            <div class="text-zinc-200 font-medium">&gt; 75.0</div>
+            <div class="text-zinc-500">มีผลกระทบต่อสุขภาพ</div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Footer -->
+  <footer class="w-full max-w-3xl mx-auto px-4 py-3 text-center text-[11px] text-zinc-600">
+    ข้อมูลคุณภาพอากาศจาก OpenWeatherMap Air Pollution API • จำกัดสิทธิ์ดึงข้อมูล 1 ครั้งต่อรอบ 2 ชั่วโมง
+  </footer>
+
+  <!-- Modal ตั้งค่า API Key, เลือกฟอนต์ 8 แบบ และโหมดทดสอบแสดงผล -->
+  <div id="settingsModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/85 backdrop-blur-sm p-4 overflow-y-auto">
+    <div class="w-full max-w-md rounded-3xl bg-zinc-950 border border-zinc-800 p-6 shadow-2xl my-auto">
+      <div class="flex items-center justify-between mb-4">
+        <h2 class="text-base sm:text-lg font-medium text-white">ตั้งค่าหน้าปัด & การเชื่อมต่อ</h2>
+        <button id="closeSettingsBtn" type="button" class="p-1.5 rounded-xl text-zinc-400 hover:text-white hover:bg-zinc-900">
+          <svg xmlns="http://www.w3.org/2000/svg" class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
+          </svg>
+        </button>
+      </div>
+
+      <!-- ส่วนกรอก API Key -->
+      <div class="space-y-3">
+        <label for="apiKeyInput" class="block text-xs text-zinc-400">
+          OpenWeatherMap API Key (เก็บไว้ในเบราว์เซอร์ของคุณเท่านั้น)
+        </label>
+        <input
+          id="apiKeyInput"
+          type="password"
+          placeholder="กรอก API Key ของคุณที่นี่..."
+          class="w-full px-4 py-3 rounded-xl bg-black border border-zinc-800 text-sm text-white placeholder-zinc-600 focus:outline-none focus:border-cyan-500 font-mono-tech"
+        />
+        <div class="flex items-center justify-between text-[11px] text-zinc-500">
+          <button id="toggleKeyVisibilityBtn" type="button" class="text-zinc-400 hover:text-white underline">
+            แสดง / ซ่อนรหัส Key
+          </button>
+          <a href="https://home.openweathermap.org/api_keys" target="_blank" rel="noopener noreferrer" class="text-cyan-400 hover:underline">
+            รับ API Key ฟรี ↗
+          </a>
+        </div>
+
+        <button
+          id="saveApiKeyBtn"
+          type="button"
+          class="w-full mt-2 py-3 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-black font-medium text-sm transition"
+        >
+          บันทึก API Key
+        </button>
+      </div>
+
+      <!-- เส้นคั่น -->
+      <div class="my-5 border-t border-zinc-900"></div>
+
+      <!-- ส่วนเลือกรูปแบบฟอนต์ตัวเลขดิจิทัล 8 สไตล์ -->
+      <div>
+        <div class="flex items-center justify-between mb-2">
+          <span class="text-xs font-medium text-zinc-300">รูปแบบฟอนต์ตัวเลขดิจิทัล (8 สไตล์)</span>
+          <span id="modalFontActiveName" class="text-[11px] font-mono-tech text-cyan-400">DSEG7 Classic</span>
+        </div>
+        <div id="fontGridContainer" class="grid grid-cols-2 gap-2">
+          <!-- ปุ่มเลือกฟอนต์ทั้ง 8 แบบจะถูกสร้างด้วย JavaScript -->
+        </div>
+      </div>
+
+      <!-- เส้นคั่น -->
+      <div class="my-5 border-t border-zinc-900"></div>
+
+      <!-- ส่วนทดสอบสีหน้าปัดดิจิทัล (ไม่กระทบการล็อก 2 ชั่วโมง) -->
+      <div>
+        <div class="text-xs font-medium text-zinc-300 mb-1">ทดสอบการแสดงผลสีหน้าปัด (Preview Mode)</div>
+        <p class="text-[11px] text-zinc-500 mb-3">
+          จำลองค่า PM2.5 เพื่อดูการเปลี่ยนสีตัวเลข (ไม่รีเซ็ตตัวนับเวลา 2 ชั่วโมงจริง)
+        </p>
+        <div class="grid grid-cols-5 gap-1.5">
+          <button type="button" data-preview="8.5" class="preview-sample-btn py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-xs font-mono-tech text-[#00E5FF]">8.5</button>
+          <button type="button" data-preview="21.0" class="preview-sample-btn py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-xs font-mono-tech text-[#00E676]">21.0</button>
+          <button type="button" data-preview="32.4" class="preview-sample-btn py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-xs font-mono-tech text-[#FFEA00]">32.4</button>
+          <button type="button" data-preview="58.7" class="preview-sample-btn py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-xs font-mono-tech text-[#FF9100]">58.7</button>
+          <button type="button" data-preview="112.5" class="preview-sample-btn py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-xs font-mono-tech text-[#FF1744]">112.5</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    /**
+     * ค่าคงที่สำหรับการทำงานของระบบ
+     * TWO_HOURS_MS = 2 ชั่วโมง (7,200,000 มิลลิวินาที)
+     */
+    const TWO_HOURS_MS = 2 * 60 * 60 * 1000;
+    const STORAGE_KEYS = {
+      API_KEY: 'owm_pm25_api_key',
+      LAST_DATA: 'owm_pm25_last_record',
+      DIGIT_FONT: 'owm_pm25_digit_font_id'
+    };
+
+    /**
+     * รายการฟอนต์ตัวเลขดิจิทัลทั้ง 8 สไตล์
+     */
+    const DIGITAL_FONTS = [
+      {
+        id: 'digital-7',
+        name: 'Digital-7',
+        desc: '7-Segment ทรงโค้งมน',
+        family: "'Digital-7 Mono', monospace",
+        letterSpacing: '0.04em',
+        scale: '1'
+      }
+      ,
+      {
+        id: 'digit',
+        name: 'Digit 7',
+        desc: '7-Segment ทรงเหลี่ยมคมชัด',
+        family: "'Digit', monospace",
+        letterSpacing: '0.04em',
+        scale: '1'
+      }
+      ,
+      {
+        id: 'alarm-clock',
+        name: 'Alarm Clock',
+        desc: 'ดิจิทัลทรงเหลี่ยมย้อนยุค',
+        family: "'Alarm Clock', monospace",
+        letterSpacing: '0.04em',
+        scale: '1'
+      },
+      {
+        id: 'dseg7-classic',
+        name: 'DSEG7 Classic',
+        desc: '7-Segment มาตรฐานเอียงคลาสสิก',
+        family: "'DSEG7-Classic', monospace",
+        letterSpacing: '0.04em',
+        scale: '1'
+      },
+      {
+        id: 'dseg7-classic-mini',
+        name: 'DSEG7 Classic Mini',
+        desc: '7-Segment เส้นเรียวคมชัด',
+        family: "'DSEG7-Classic-MINI', monospace",
+        letterSpacing: '0.05em',
+        scale: '1'
+      },
+      {
+        id: 'dseg7-modern',
+        name: 'DSEG7 Modern',
+        desc: '7-Segment ทรงตรงสมัยใหม่',
+        family: "'DSEG7-Modern', monospace",
+        letterSpacing: '0.04em',
+        scale: '1'
+      },
+      {
+        id: 'dseg14-classic',
+        name: 'DSEG14 Classic',
+        desc: '14-Segment จอเครื่องมือวัดอุตสาหกรรม',
+        family: "'DSEG14-Classic', monospace",
+        letterSpacing: '0.04em',
+        scale: '0.96'
+      },
+      {
+        id: 'orbitron',
+        name: 'Orbitron Sci-Fi',
+        desc: 'ดิจิทัลทรงเรขาคณิตล้ำสมัย',
+        family: "'Orbitron', sans-serif",
+        letterSpacing: '0.03em',
+        scale: '0.95'
+      },
+      {
+        id: 'share-tech-mono',
+        name: 'Share Tech Mono',
+        desc: 'ตัวเลขหน้าปัดอิเล็กทรอนิกส์',
+        family: "'Share Tech Mono', monospace",
+        letterSpacing: '0.02em',
+        scale: '1.08'
+      },
+      {
+        id: 'chakra-petch',
+        name: 'Chakra Petch LED',
+        desc: 'ดิจิทัลเหลี่ยมคมอ่านง่าย',
+        family: "'Chakra Petch', sans-serif",
+        letterSpacing: '0.03em',
+        scale: '1.05'
+      },
+      {
+        id: 'vt323-pixel',
+        name: 'VT323 Dot-Matrix',
+        desc: 'จอเมทริกซ์เรโทรความละเอียดสูง',
+        family: "'VT323', 'Silkscreen', monospace",
+        letterSpacing: '0.04em',
+        scale: '1.22'
+      }
+    ];
+
+    // สถานะของแอปพลิเคชัน
+    let isFetching = false;
+    let isPreviewMode = false;
+    let countdownInterval = null;
+    let autoTriggeredForCycle = false;
+    let currentFontIndex = 0;
+
+    // อ้างอิง DOM Elements
+    const el = {
+      pmValueDisplay: document.getElementById('pmValueDisplay'),
+      dangerBadge: document.getElementById('dangerBadge'),
+      dangerAdvice: document.getElementById('dangerAdvice'),
+      gpsCoordsText: document.getElementById('gpsCoordsText'),
+      lastUpdatedText: document.getElementById('lastUpdatedText'),
+      countdownText: document.getElementById('countdownText'),
+      fetchBtn: document.getElementById('fetchBtn'),
+      fetchBtnLabel: document.getElementById('fetchBtnLabel'),
+      fetchBtnIcon: document.getElementById('fetchBtnIcon'),
+      statusMessage: document.getElementById('statusMessage'),
+      statusDot: document.getElementById('statusDot'),
+      previewBanner: document.getElementById('previewBanner'),
+      exitPreviewBtn: document.getElementById('exitPreviewBtn'),
+      settingsModal: document.getElementById('settingsModal'),
+      openSettingsBtn: document.getElementById('openSettingsBtn'),
+      closeSettingsBtn: document.getElementById('closeSettingsBtn'),
+      apiKeyInput: document.getElementById('apiKeyInput'),
+      toggleKeyVisibilityBtn: document.getElementById('toggleKeyVisibilityBtn'),
+      saveApiKeyBtn: document.getElementById('saveApiKeyBtn'),
+      cycleFontBtn: document.getElementById('cycleFontBtn'),
+      currentFontBadge: document.getElementById('currentFontBadge'),
+      fontSelector: document.getElementById('fontSelector'),
+      fontGridContainer: document.getElementById('fontGridContainer'),
+      modalFontActiveName: document.getElementById('modalFontActiveName')
+    };
+
+    /**
+     * สร้างตัวเลือกฟอนต์ทั้งใน Dropdown บนหน้าปัด และในหน้าต่างตั้งค่า
+     */
+    function initFontControls() {
+      // เติมตัวเลือกใน Select Dropdown บนหน้าปัด
+      el.fontSelector.innerHTML = DIGITAL_FONTS.map((f, idx) => (
+        `<option value="${f.id}">${idx + 1}. ${f.name}</option>`
+      )).join('');
+
+      // เติมปุ่มตัวเลือกใน Modal ตั้งค่า
+      el.fontGridContainer.innerHTML = DIGITAL_FONTS.map((f, idx) => (
+        `<button
+          type="button"
+          data-font-id="${f.id}"
+          class="font-option-card text-left p-2.5 rounded-xl bg-black border border-zinc-800 hover:border-zinc-600 transition flex flex-col justify-between gap-1"
+        >
+          <div class="flex items-center justify-between w-full">
+            <span class="text-[11px] font-medium text-zinc-200 truncate">${idx + 1}. ${f.name}</span>
+          </div>
+          <div class="text-base text-cyan-400 leading-tight pt-0.5" style="font-family: ${f.family};">
+            24.5
+          </div>
+          <span class="text-[10px] text-zinc-500 truncate">${f.desc}</span>
+        </button>`
+      )).join('');
+
+      // ผูก Event กับ Dropdown บนหน้าปัด
+      el.fontSelector.addEventListener('change', (e) => {
+        applyDigitalFontById(e.target.value, true);
+      });
+
+      // ผูก Event กับปุ่มสลับฟอนต์ด่วนบน Header
+      el.cycleFontBtn.addEventListener('click', () => {
+        const nextIdx = (currentFontIndex + 1) % DIGITAL_FONTS.length;
+        applyDigitalFontById(DIGITAL_FONTS[nextIdx].id, true);
+      });
+
+      // ผูก Event กับการ์ดเลือกฟอนต์ใน Modal
+      document.querySelectorAll('.font-option-card').forEach((card) => {
+        card.addEventListener('click', () => {
+          const fontId = card.getAttribute('data-font-id');
+          applyDigitalFontById(fontId, true);
+        });
+      });
+
+      // โหลดฟอนต์ที่เคยบันทึกไว้จาก localStorage
+      const savedFontId = localStorage.getItem(STORAGE_KEYS.DIGIT_FONT) || DIGITAL_FONTS[0].id;
+      applyDigitalFontById(savedFontId, false);
+    }
+
+    /**
+     * เปลี่ยนฟอนต์ตัวเลขดิจิทัลและอัปเดตสถานะ UI ทั้งหมด
+     */
+    function applyDigitalFontById(fontId, persist = true) {
+      const foundIndex = DIGITAL_FONTS.findIndex((f) => f.id === fontId);
+      currentFontIndex = foundIndex >= 0 ? foundIndex : 0;
+      const selectedFont = DIGITAL_FONTS[currentFontIndex];
+
+      // อัปเดต CSS Variable และสไตล์การแสดงผลบนตัวเลขหลัก
+      document.documentElement.style.setProperty('--digit-font', selectedFont.family);
+      el.pmValueDisplay.style.letterSpacing = selectedFont.letterSpacing;
+      el.pmValueDisplay.style.transform = `scale(${selectedFont.scale})`;
+
+      // อัปเดตชื่อฟอนต์บน Header, Dropdown และ Modal
+      el.currentFontBadge.textContent = `${currentFontIndex + 1}. ${selectedFont.name}`;
+      el.fontSelector.value = selectedFont.id;
+      if (el.modalFontActiveName) {
+        el.modalFontActiveName.textContent = selectedFont.name;
+      }
+
+      // ไฮไลต์การ์ดฟอนต์ที่กำลังใช้งานใน Modal
+      document.querySelectorAll('.font-option-card').forEach((card) => {
+        const isSelected = card.getAttribute('data-font-id') === selectedFont.id;
+        if (isSelected) {
+          card.classList.remove('border-zinc-800', 'bg-black');
+          card.classList.add('border-cyan-500', 'bg-cyan-950/20');
+        } else {
+          card.classList.remove('border-cyan-500', 'bg-cyan-950/20');
+          card.classList.add('border-zinc-800', 'bg-black');
+        }
+      });
+
+      if (persist) {
+        try {
+          localStorage.setItem(STORAGE_KEYS.DIGIT_FONT, selectedFont.id);
+        } catch (e) {
+          console.error('ไม่สามารถบันทึกค่าฟอนต์ได้:', e);
+        }
+      }
+    }
+
+    /**
+     * กำหนดสีและคำอธิบายตามระดับความอันตรายของค่า PM2.5 (µg/m³)
+     */
+    function getDangerLevel(pm25) {
+      if (pm25 <= 15.0) {
+        return {
+          label: 'คุณภาพอากาศดีมาก',
+          advice: 'อากาศบริสุทธิ์ เหมาะสำหรับกิจกรรมกลางแจ้งและการออกกำลังกายทุกประเภท',
+          color: '#00E5FF',
+          glow: 'rgba(0, 229, 255, 0.5)',
+          glowSoft: 'rgba(0, 229, 255, 0.14)'
+        };
+      } else if (pm25 <= 25.0) {
+        return {
+          label: 'คุณภาพอากาศดี',
+          advice: 'คุณภาพอากาศอยู่ในเกณฑ์ดี สามารถทำกิจกรรมกลางแจ้งได้ตามปกติ',
+          color: '#00E676',
+          glow: 'rgba(0, 230, 118, 0.5)',
+          glowSoft: 'rgba(0, 230, 118, 0.14)'
+        };
+      } else if (pm25 <= 37.5) {
+        return {
+          label: 'คุณภาพอากาศปานกลาง',
+          advice: 'ประชาชนทั่วไปทำกิจกรรมได้ปกติ กลุ่มเสี่ยงควรสังเกตอาการผิดปกติ',
+          color: '#FFEA00',
+          glow: 'rgba(255, 234, 0, 0.5)',
+          glowSoft: 'rgba(255, 234, 0, 0.14)'
+        };
+      } else if (pm25 <= 75.0) {
+        return {
+          label: 'เริ่มมีผลกระทบต่อสุขภาพ',
+          advice: 'ควรลดระยะเวลาทำกิจกรรมกลางแจ้ง และสวมหน้ากากป้องกันฝุ่น PM2.5',
+          color: '#FF9100',
+          glow: 'rgba(255, 145, 0, 0.52)',
+          glowSoft: 'rgba(255, 145, 0, 0.15)'
+        };
+      } else {
+        return {
+          label: 'มีผลกระทบต่อสุขภาพ (อันตราย)',
+          advice: 'หลีกเลี่ยงกิจกรรมกลางแจ้งทุกชนิด ปิดประตูหน้าต่างให้มิดชิด และสวมหน้ากาก N95',
+          color: '#FF1744',
+          glow: 'rgba(255, 23, 68, 0.55)',
+          glowSoft: 'rgba(255, 23, 68, 0.16)'
+        };
+      }
+    }
+
+    /**
+     * อัปเดตธีมสีของหน้าปัด 7-Segment
+     */
+    function applyThemeColor(color, glow, glowSoft) {
+      document.documentElement.style.setProperty('--active-color', color);
+      document.documentElement.style.setProperty('--active-glow', glow);
+      document.documentElement.style.setProperty('--active-glow-soft', glowSoft);
+    }
+
+    /**
+     * แสดงผลค่า PM2.5 บนจอ 7-Segment (ทศนิยม 1 ตำแหน่งเสมอ)
+     */
+    function renderPM25Value(pm25Value, meta = null) {
+      if (pm25Value === null || pm25Value === undefined || isNaN(pm25Value)) {
+        el.pmValueDisplay.textContent = '---.-';
+        applyThemeColor('#00E5FF', 'rgba(0, 229, 255, 0.45)', 'rgba(0, 229, 255, 0.12)');
+        el.dangerBadge.textContent = 'รอการดึงข้อมูลครั้งแรก';
+        el.dangerAdvice.textContent = 'กรุณากดปุ่ม "ดึงค่า PM2.5" ด้านล่างเพื่ออ่านค่าฝุ่นจากตำแหน่ง GPS ปัจจุบันของคุณ';
+        el.gpsCoordsText.textContent = 'ยังไม่มีข้อมูลพิกัด';
+        el.lastUpdatedText.textContent = '-';
+        return;
+      }
+
+      const numericVal = Math.max(0, Number(pm25Value));
+      // บังคับทศนิยม 1 ตำแหน่ง
+      el.pmValueDisplay.textContent = numericVal.toFixed(1);
+
+      const level = getDangerLevel(numericVal);
+      applyThemeColor(level.color, level.glow, level.glowSoft);
+      el.dangerBadge.textContent = level.label;
+      el.dangerAdvice.textContent = level.advice;
+
+      if (meta) {
+        if (typeof meta.lat === 'number' && typeof meta.lon === 'number') {
+          el.gpsCoordsText.textContent = `${meta.lat.toFixed(4)}, ${meta.lon.toFixed(4)}`;
+        }
+        if (meta.timestamp) {
+          el.lastUpdatedText.textContent = formatThaiDateTime(meta.timestamp);
+        }
+      }
+    }
+
+    /**
+     * จัดรูปแบบวันเวลาเป็นภาษาไทย
+     */
+    function formatThaiDateTime(timestamp) {
+      try {
+        const date = new Date(timestamp);
+        return date.toLocaleString('th-TH', {
+          day: '2-digit',
+          month: 'short',
+          year: '2-digit',
+          hour: '2-digit',
+          minute: '2-digit',
+          second: '2-digit'
+        }) + ' น.';
+      } catch (e) {
+        return '-';
+      }
+    }
+
+    /**
+     * จัดรูปแบบเวลาถอยหลัง HH:MM:SS
+     */
+    function formatCountdown(msRemaining) {
+      const totalSeconds = Math.max(0, Math.ceil(msRemaining / 1000));
+      const hours = Math.floor(totalSeconds / 3600);
+      const minutes = Math.floor((totalSeconds % 3600) / 60);
+      const seconds = totalSeconds % 60;
+      return [
+        String(hours).padStart(2, '0'),
+        String(minutes).padStart(2, '0'),
+        String(seconds).padStart(2, '0')
+      ].join(':');
+    }
+
+    /**
+     * อ่านข้อมูลบันทึกล่าสุดจาก localStorage
+     */
+    function getSavedRecord() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEYS.LAST_DATA);
+        if (!raw) return null;
+        return JSON.parse(raw);
+      } catch (e) {
+        return null;
+      }
+    }
+
+    /**
+     * บันทึกข้อมูลการดึงค่า PM2.5 ลง localStorage พร้อมล็อกเวลา 2 ชั่วโมง
+     */
+    function saveRecord(record) {
+      try {
+        localStorage.setItem(STORAGE_KEYS.LAST_DATA, JSON.stringify(record));
+      } catch (e) {
+        console.error('ไม่สามารถบันทึกข้อมูลลง localStorage ได้:', e);
+      }
+    }
+
+    /**
+     * ตรวจสอบสถานะการล็อก 2 ชั่วโมง และอัปเดต UI ปุ่ม + นาฬิกานับถอยหลัง
+     */
+    function updateLockState() {
+      const record = getSavedRecord();
+      const now = Date.now();
+
+      if (!record || !record.timestamp) {
+        // ยังไม่เคยดึงข้อมูลมาก่อน -> ปลดล็อกให้ดึงได้ 1 ครั้ง
+        el.fetchBtn.disabled = isFetching;
+        el.fetchBtnLabel.textContent = isFetching ? 'กำลังดึงข้อมูล...' : 'ดึงค่า PM2.5 จาก GPS ปัจจุบัน';
+        el.countdownText.textContent = 'พร้อมดึงข้อมูล';
+        el.countdownText.classList.remove('text-amber-400');
+        el.countdownText.classList.add('text-emerald-400');
+        return false;
+      }
+
+      const nextAllowedTime = record.timestamp + TWO_HOURS_MS;
+      const remainingMs = nextAllowedTime - now;
+
+      if (remainingMs > 0) {
+        // ยังไม่ครบ 2 ชั่วโมง -> ล็อกปุ่มและห้ามดึงข้อมูลเด็ดขาด
+        el.fetchBtn.disabled = true;
+        el.fetchBtnLabel.textContent = 'ล็อกการดึงข้อมูล (รอครบ 2 ชม.)';
+        el.countdownText.textContent = formatCountdown(remainingMs);
+        el.countdownText.classList.remove('text-emerald-400');
+        el.countdownText.classList.add('text-amber-400');
+        autoTriggeredForCycle = false;
+        return true; // กำลังล็อกอยู่
+      } else {
+        // ครบ 2 ชั่วโมงแล้ว -> ปลดล็อก
+        el.fetchBtn.disabled = isFetching;
+        el.fetchBtnLabel.textContent = isFetching ? 'กำลังดึงข้อมูล...' : 'ดึงค่า PM2.5 รอบใหม่ (ปลดล็อกแล้ว)';
+        el.countdownText.textContent = 'ครบ 2 ชม. แล้ว (พร้อมดึงค่า)';
+        el.countdownText.classList.remove('text-amber-400');
+        el.countdownText.classList.add('text-emerald-400');
+
+        // หากเปิดหน้าจอค้างไว้จนครบ 2 ชั่วโมง ให้ดึงอัตโนมัติ 1 ครั้งสำหรับรอบใหม่ (ถ้ามี API Key)
+        const apiKey = localStorage.getItem(STORAGE_KEYS.API_KEY);
+        if (apiKey && !isFetching && !autoTriggeredForCycle) {
+          autoTriggeredForCycle = true;
+          fetchPM25FromGPS(true);
+        }
+        return false;
+      }
+    }
+
+    /**
+     * ขอพิกัด GPS ปัจจุบันผ่าน Geolocation API
+     */
+    function getCurrentGPSPosition() {
+      return new Promise((resolve, reject) => {
+        if (!('geolocation' in navigator)) {
+          reject(new Error('เบราว์เซอร์ของคุณไม่รองรับการระบุตำแหน่ง GPS'));
+          return;
+        }
+
+        navigator.geolocation.getCurrentPosition(
+          (position) => {
+            resolve({
+              lat: position.coords.latitude,
+              lon: position.coords.longitude
+            });
+          },
+          (err) => {
+            switch (err.code) {
+              case err.PERMISSION_DENIED:
+                reject(new Error('กรุณาอนุญาตการเข้าถึงตำแหน่ง GPS เพื่อดึงค่าฝุ่นในพื้นที่ของคุณ'));
+                break;
+              case err.POSITION_UNAVAILABLE:
+                reject(new Error('ไม่สามารถระบุตำแหน่ง GPS ได้ในขณะนี้'));
+                break;
+              case err.TIMEOUT:
+                reject(new Error('หมดเวลาในการค้นหาสัญญาณ GPS กรุณาลองใหม่อีกครั้ง'));
+                break;
+              default:
+                reject(new Error('เกิดข้อผิดพลาดในการอ่านตำแหน่ง GPS'));
+            }
+          },
+          {
+            enableHighAccuracy: true,
+            timeout: 15000,
+            maximumAge: 0
+          }
+        );
+      });
+    }
+
+    /**
+     * ฟังก์ชันหลัก: ดึงค่า PM2.5 จาก OpenWeatherMap API
+     * ตรวจสอบเงื่อนไข 2 ชั่วโมงอย่างเข้มงวดทั้งก่อนเริ่มและก่อนบันทึก
+     */
+    async function fetchPM25FromGPS(isAutoTrigger = false) {
+      if (isFetching) return;
+
+      // ตรวจสอบซ้ำว่ายังไม่ครบ 2 ชั่วโมงหรือไม่ (ป้องกันการกดซ้ำหรือเรียกผ่าน Console)
+      const existingRecord = getSavedRecord();
+      if (existingRecord && existingRecord.timestamp) {
+        const elapsed = Date.now() - existingRecord.timestamp;
+        if (elapsed < TWO_HOURS_MS) {
+          setStatusMessage('ยังไม่ครบกำหนด 2 ชั่วโมง ไม่สามารถดึงข้อมูลซ้ำได้', 'text-amber-400');
+          updateLockState();
+          return;
+        }
+      }
+
+      // ตรวจสอบ API Key
+      const apiKey = (localStorage.getItem(STORAGE_KEYS.API_KEY) || '').trim();
+      if (!apiKey) {
+        setStatusMessage('กรุณาระบุ OpenWeatherMap API Key ก่อนเริ่มใช้งาน', 'text-amber-400');
+        openSettingsModal();
+        return;
+      }
+
+      // ออกจากโหมดทดสอบหากเปิดอยู่
+      if (isPreviewMode) {
+        exitPreviewMode(false);
+      }
+
+      isFetching = true;
+      el.fetchBtn.disabled = true;
+      el.fetchBtnIcon.classList.add('animate-spin');
+      el.fetchBtnLabel.textContent = 'กำลังค้นหาตำแหน่ง GPS...';
+      setStatusMessage(
+        isAutoTrigger
+          ? 'ครบกำหนด 2 ชั่วโมงแล้ว กำลังค้นหาพิกัด GPS เพื่ออัปเดตอัตโนมัติ...'
+          : 'กำลังค้นหาตำแหน่ง GPS ปัจจุบันของคุณ...',
+        'text-cyan-400'
+      );
+
+      try {
+        // 1. ดึงพิกัด GPS
+        const coords = await getCurrentGPSPosition();
+
+        el.fetchBtnLabel.textContent = 'กำลังดึงค่า PM2.5...';
+        setStatusMessage(`พบพิกัด (${coords.lat.toFixed(4)}, ${coords.lon.toFixed(4)}) กำลังเชื่อมต่อ OpenWeatherMap...`, 'text-cyan-400');
+
+        // 2. เรียก OpenWeatherMap Air Pollution API
+        const url = `https://api.openweathermap.org/data/2.5/air_pollution?lat=${encodeURIComponent(coords.lat)}&lon=${encodeURIComponent(coords.lon)}&appid=${encodeURIComponent(apiKey)}`;
+        const response = await fetch(url);
+
+        if (!response.ok) {
+          if (response.status === 401) {
+            throw new Error('API Key ไม่ถูกต้อง หรือยังไม่เปิดใช้งาน (ตรวจสอบในเมนูตั้งค่า)');
+          }
+          throw new Error(`เกิดข้อผิดพลาดจากเซิร์ฟเวอร์ (รหัส ${response.status})`);
+        }
+
+        const data = await response.json();
+
+        if (!data || !Array.isArray(data.list) || data.list.length === 0 || !data.list[0].components) {
+          throw new Error('ไม่พบข้อมูลค่า PM2.5 จาก API ในพิกัดนี้');
+        }
+
+        const pm25 = Number(data.list[0].components.pm2_5);
+        if (isNaN(pm25)) {
+          throw new Error('รูปแบบข้อมูล PM2.5 ไม่ถูกต้อง');
+        }
+
+        // 3. บันทึกข้อมูลและเริ่มนับเวลาล็อก 2 ชั่วโมงทันที
+        const nowTimestamp = Date.now();
+        const newRecord = {
+          pm25: pm25,
+          lat: coords.lat,
+          lon: coords.lon,
+          timestamp: nowTimestamp
+        };
+
+        saveRecord(newRecord);
+        renderPM25Value(newRecord.pm25, newRecord);
+
+        setStatusMessage('ดึงข้อมูลสำเร็จ! ระบบล็อกการดึงค่าครั้งถัดไปเป็นเวลา 2 ชั่วโมง', 'text-emerald-400');
+      } catch (error) {
+        console.error('Fetch PM2.5 Error:', error);
+        setStatusMessage(error.message || 'ไม่สามารถดึงข้อมูลได้ กรุณาลองใหม่', 'text-rose-400');
+      } finally {
+        isFetching = false;
+        el.fetchBtnIcon.classList.remove('animate-spin');
+        updateLockState();
+      }
+    }
+
+    /**
+     * แสดงข้อความสถานะด้านล่างปุ่ม
+     */
+    function setStatusMessage(text, colorClass = 'text-zinc-400') {
+      el.statusMessage.className = `text-xs sm:text-sm text-center min-h-[20px] px-2 transition-colors ${colorClass}`;
+      el.statusMessage.textContent = text;
+    }
+
+    /**
+     * โหมดทดสอบสีหน้าปัด (ไม่ยุ่งเกี่ยวกับข้อมูลจริงและตัวนับเวลา 2 ชั่วโมง)
+     */
+    function enterPreviewMode(sampleValue) {
+      isPreviewMode = true;
+      el.previewBanner.classList.remove('hidden');
+      renderPM25Value(sampleValue, {
+        lat: 13.7563,
+        lon: 100.5018,
+        timestamp: Date.now()
+      });
+      el.gpsCoordsText.textContent = 'โหมดจำลอง (Preview)';
+      el.lastUpdatedText.textContent = 'ตัวอย่างการแสดงผล';
+      closeSettingsModal();
+    }
+
+    function exitPreviewMode(restoreReal = true) {
+      isPreviewMode = false;
+      el.previewBanner.classList.add('hidden');
+      if (restoreReal) {
+        const record = getSavedRecord();
+        if (record) {
+          renderPM25Value(record.pm25, record);
+        } else {
+          renderPM25Value(null);
+        }
+      }
+    }
+
+    /**
+     * จัดการ Modal ตั้งค่า
+     */
+    function openSettingsModal() {
+      const savedKey = localStorage.getItem(STORAGE_KEYS.API_KEY) || '';
+      el.apiKeyInput.value = savedKey;
+      el.apiKeyInput.type = 'password';
+      el.settingsModal.classList.remove('hidden');
+      el.settingsModal.classList.add('flex');
+    }
+
+    function closeSettingsModal() {
+      el.settingsModal.classList.add('hidden');
+      el.settingsModal.classList.remove('flex');
+    }
+
+    // ผูก Event Listeners
+    el.fetchBtn.addEventListener('click', () => fetchPM25FromGPS(false));
+
+    el.openSettingsBtn.addEventListener('click', openSettingsModal);
+    el.closeSettingsBtn.addEventListener('click', closeSettingsModal);
+    el.settingsModal.addEventListener('click', (e) => {
+      if (e.target === el.settingsModal) closeSettingsModal();
+    });
+
+    el.toggleKeyVisibilityBtn.addEventListener('click', () => {
+      el.apiKeyInput.type = el.apiKeyInput.type === 'password' ? 'text' : 'password';
+    });
+
+    el.saveApiKeyBtn.addEventListener('click', () => {
+      const key = el.apiKeyInput.value.trim();
+      if (!key) {
+        setStatusMessage('กรุณากรอก API Key ก่อนกดบันทึก', 'text-amber-400');
+        return;
+      }
+      localStorage.setItem(STORAGE_KEYS.API_KEY, key);
+      closeSettingsModal();
+      setStatusMessage('บันทึก OpenWeatherMap API Key เรียบร้อยแล้ว', 'text-emerald-400');
+      updateLockState();
+    });
+
+    document.querySelectorAll('.preview-sample-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const val = parseFloat(btn.getAttribute('data-preview'));
+        enterPreviewMode(val);
+      });
+    });
+
+    el.exitPreviewBtn.addEventListener('click', () => exitPreviewMode(true));
+
+    /**
+     * เริ่มต้นการทำงานเมื่อโหลดหน้าเว็บ
+     */
+    window.addEventListener('DOMContentLoaded', () => {
+      // เริ่มต้นระบบฟอนต์ตัวเลขดิจิทัล 8 สไตล์
+      initFontControls();
+
+      const savedRecord = getSavedRecord();
+      if (savedRecord) {
+        renderPM25Value(savedRecord.pm25, savedRecord);
+      } else {
+        renderPM25Value(null);
+      }
+
+      // ตรวจสอบสถานะล็อกทันทีและอัปเดตทุกๆ 1 วินาที
+      updateLockState();
+      countdownInterval = setInterval(updateLockState, 1000);
+
+      // หากยังไม่มี API Key ให้เปิดหน้าต่างตั้งค่าอัตโนมัติในครั้งแรก
+      const existingKey = localStorage.getItem(STORAGE_KEYS.API_KEY);
+      if (!existingKey) {
+        setTimeout(() => {
+          openSettingsModal();
+        }, 400);
+      }
+    });
+  </script>
+</body>
+</html>
