@@ -195,7 +195,7 @@
           id="pmValueDisplay"
           class="font-digital-display led-active text-center text-[4.5rem] xs:text-[5.5rem] sm:text-[7.5rem] md:text-[9rem] leading-none tracking-wider"
         >
-          ---.-
+          ---.--
         </div>
       </div>
 
@@ -693,11 +693,11 @@
     }
 
     /**
-     * แสดงผลค่า PM2.5 บนจอ 7-Segment (ทศนิยม 1 ตำแหน่งเสมอ)
+     * แสดงผลค่า PM2.5 บนจอ 7-Segment (ทศนิยม 2 ตำแหน่งเสมอ)
      */
     function renderPM25Value(pm25Value, meta = null) {
       if (pm25Value === null || pm25Value === undefined || isNaN(pm25Value)) {
-        el.pmValueDisplay.textContent = '---.-';
+        el.pmValueDisplay.textContent = '---.--';
         applyThemeColor('#00E5FF', 'rgba(0, 229, 255, 0.45)', 'rgba(0, 229, 255, 0.12)');
         el.dangerBadge.textContent = 'รอการดึงข้อมูลครั้งแรก';
         el.dangerAdvice.textContent = 'กรุณากดปุ่ม "ดึงค่า PM2.5" ด้านล่างเพื่ออ่านค่าฝุ่นจากตำแหน่ง GPS ปัจจุบันของคุณ';
@@ -707,8 +707,8 @@
       }
 
       const numericVal = Math.max(0, Number(pm25Value));
-      // บังคับทศนิยม 1 ตำแหน่ง
-      el.pmValueDisplay.textContent = numericVal.toFixed(1);
+      // บังคับทศนิยม 2 ตำแหน่ง
+      el.pmValueDisplay.textContent = numericVal.toFixed(2);
 
       const level = getDangerLevel(numericVal);
       applyThemeColor(level.color, level.glow, level.glowSoft);
